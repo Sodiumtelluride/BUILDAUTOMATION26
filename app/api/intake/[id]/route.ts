@@ -5,7 +5,8 @@ import { organizations } from "@/src/db/schema/organizations"
 import { intakeJobs } from "@/src/db/schema/intake-jobs"
 import { intakeSubmissions } from "@/src/db/schema/intake-submissions"
 import { auth } from "@/src/auth"
-import { parseIntakeNotes, REVIEW_ROLES, UUID_RE } from "@/src/lib/intake-data"
+import { REVIEW_ROLES, UUID_RE } from "@/src/lib/intake-data"
+import { submissionLinks } from "@/src/lib/intake/job-status"
 
 async function authorizeReviewer() {
   const session = await auth()
@@ -45,7 +46,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext) {
       )
     }
 
-    const links = parseIntakeNotes(submission.notes)?.links ?? null
+    const links = submissionLinks(submission.notes)
     const [organization] = submission.clientEmail
       ? await db
           .select()

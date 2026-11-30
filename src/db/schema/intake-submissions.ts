@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, boolean } from "drizzle-orm/pg-core"
+import { pgTable, text, timestamp, uuid, boolean, index } from "drizzle-orm/pg-core"
 
 export const intakeSubmissions = pgTable("intake_submissions", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -20,4 +20,7 @@ export const intakeSubmissions = pgTable("intake_submissions", {
   demoError: text("demo_error"),
   demoStartedAt: timestamp("demo_started_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-})
+}, (t) => [
+  // The public status page looks submissions up by reference number on every poll.
+  index("intake_submissions_reference_no_idx").on(t.referenceNo),
+])
