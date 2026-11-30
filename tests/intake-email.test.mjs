@@ -57,11 +57,11 @@ test("email contains the reference number and every answered section", () => {
 
 test("submitter text is escaped in the HTML email", () => {
   const email = buildIntakeConfirmationEmail({
-    ...job({ answers: intakeAnswers({ organizationName: "<script>alert(1)</script> & Co" }) }),
+    ...job({ answers: intakeAnswers({ organizationName: "<SCRIPT>alert(1)</SCRIPT> & Co" }) }),
     supportEmail: env.INTAKE_SUPPORT_EMAIL,
   });
-  assert.doesNotMatch(email.html, /<script>/);
-  assert.match(email.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; Co/);
+  assert.doesNotMatch(email.html, /<script\b/i);
+  assert.match(email.html, /&lt;SCRIPT&gt;alert\(1\)&lt;\/SCRIPT&gt; &amp; Co/);
 });
 
 test("uploaded files appear by name only", () => {
