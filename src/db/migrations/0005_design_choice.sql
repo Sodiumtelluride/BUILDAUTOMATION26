@@ -1,0 +1,1 @@
+ALTER TABLE "intake_submissions" ADD COLUMN "design_choice" text;

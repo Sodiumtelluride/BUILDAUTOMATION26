@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { auth } from "@/src/auth"
 import { CARD, NoAccess, StatusPill } from "@/src/components/dashboard-panels"
-import { demoSitesDir, demoVariants, settleDemo, type DemoFields, type DemoVariant } from "@/src/lib/demo-site"
+import { demoSitesDir, demoVariants, settleDemo, type DemoVariant, type DesignChoiceFields } from "@/src/lib/demo-site"
 import { answerGroups, getIntake, REVIEW_ROLES } from "@/src/lib/intake-data"
 import { generateDemoSite } from "./actions"
 
@@ -107,7 +107,7 @@ export default async function IntakeDetailPage({ params }: { params: Promise<{ i
 }
 
 /** The local demo build: status, one tile per theme family (or the single link), an error, and the button that starts a run. */
-function DemoSiteCard({ intake, enabled, variants }: { intake: DemoFields & { id: string }; enabled: boolean; variants: DemoVariant[] }) {
+function DemoSiteCard({ intake, enabled, variants }: { intake: DesignChoiceFields; enabled: boolean; variants: DemoVariant[] }) {
   if (!enabled && !intake.demoStatus) return null
   const running = intake.demoStatus === "running"
   return (
@@ -128,7 +128,7 @@ function DemoSiteCard({ intake, enabled, variants }: { intake: DemoFields & { id
             {intake.demoUrl}
           </a>
         )}
-        {intake.demoStatus === "succeeded" && variants.length > 0 && <StyleGallery variants={variants} chosenUrl={intake.demoUrl} />}
+        {intake.demoStatus === "succeeded" && variants.length > 0 && <StyleGallery variants={variants} chosenUrl={intake.demoUrl} designChoice={intake.designChoice} />}
         {intake.demoStatus === "failed" && intake.demoError && (
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-xs text-zinc-300">{intake.demoError}</pre>
         )}
@@ -152,14 +152,15 @@ function DemoSiteCard({ intake, enabled, variants }: { intake: DemoFields & { id
 }
 
 /**
- * The same site in every theme family: a scaled live preview of each, the agent's own pick marked.
+ * The same site in every theme family: a scaled live preview of each, the agent's own pick and the nonprofit's choice marked.
  * The iframe is rendered four times wider than its tile and scaled to a quarter, so each preview shows a desktop layout.
  */
-function StyleGallery({ variants, chosenUrl }: { variants: DemoVariant[]; chosenUrl: string | null }) {
+function StyleGallery({ variants, chosenUrl, designChoice }: { variants: DemoVariant[]; chosenUrl: string | null; designChoice: string | null }) {
   return (
     <div>
       <p className="text-zinc-400">
         {variants.length} styles of the same site. The agent picked {variants.find((v) => v.url === chosenUrl)?.family ?? "one"} for this intake.
+        {designChoice && <> The nonprofit chose <span className="capitalize text-zinc-100">{designChoice}</span>.</>}
       </p>
       <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {variants.map(({ family, url }) => (
@@ -168,6 +169,7 @@ function StyleGallery({ variants, chosenUrl }: { variants: DemoVariant[]; chosen
               <p className="flex items-center gap-2 text-sm">
                 <span className="font-medium capitalize text-zinc-100">{family}</span>
                 {url === chosenUrl && <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-zinc-300">Agent&apos;s pick</span>}
+                {family === designChoice && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-900">Nonprofit&apos;s choice</span>}
               </p>
               <a href={url} target="_blank" rel="noreferrer" className="text-xs text-zinc-300 underline underline-offset-4 hover:text-zinc-100">
                 Open ↗

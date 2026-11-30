@@ -6,6 +6,7 @@ import { intakeJobs } from "@/src/db/schema/intake-jobs"
 import { jobStages } from "@/src/db/schema/job-stages"
 import { deployments } from "@/src/db/schema/deployments"
 import { REFERENCE_NO_RE, normalizeReferenceNo, submissionLinks, toPublicJobStatus } from "@/src/lib/intake/job-status"
+import { demoJobRow, settleDemo } from "@/src/lib/demo-site"
 
 export const runtime = "nodejs"
 
@@ -33,12 +34,21 @@ export async function GET(_req: NextRequest, ctx: RouteContext) {
 
   try {
     const db = getDb()
-    const [submission] = await db
-      .select({ notes: intakeSubmissions.notes })
+    const [found] = await db
+      .select({
+        id: intakeSubmissions.id,
+        notes: intakeSubmissions.notes,
+        demoStatus: intakeSubmissions.demoStatus,
+        demoUrl: intakeSubmissions.demoUrl,
+        demoError: intakeSubmissions.demoError,
+        demoStartedAt: intakeSubmissions.demoStartedAt,
+        designChoice: intakeSubmissions.designChoice,
+      })
       .from(intakeSubmissions)
       .where(eq(intakeSubmissions.referenceNo, referenceNo))
       .limit(1)
-    if (!submission) return notFound()
+    if (!found) return notFound()
+    const submission = await settleDemo(found)
 
     // Older (legacy JSON) submissions were never linked to a pipeline job.
     const links = submissionLinks(submission.notes)
@@ -74,7 +84,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext) {
     }
 
     return NextResponse.json(
-      { success: true, data: toPublicJobStatus(referenceNo, { ...job, liveUrl }, stages) },
+      { success: true, data: toPublicJobStatus(referenceNo, demoJobRow({ ...job, liveUrl }, submission), stages) },
       { headers: NO_STORE }
     )
   } catch (err) {

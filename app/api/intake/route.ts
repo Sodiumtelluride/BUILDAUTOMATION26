@@ -9,6 +9,7 @@ import { assets } from "@/src/db/schema/assets"
 import { IntakeRequestError, parseIntakeRequest } from "@/src/lib/intake/request"
 import { rollbackIntakeUploads, uploadIntakeFiles, UploadStorageError, UploadValidationError, type UploadedIntakeFile } from "@/src/lib/intake/uploads"
 import { scheduleIntakeConfirmation } from "@/src/lib/email/schedule"
+import { scheduleDemoBuild } from "@/src/lib/demo-schedule"
 
 export const runtime = "nodejs"
 
@@ -153,6 +154,15 @@ export async function POST(req: NextRequest) {
       })
     } catch (emailError) {
       console.error("[POST /api/intake] Could not schedule confirmation email:", emailError)
+    }
+
+    // Same rule for the local demo build: it only starts from the saved form answers, and never fails the submission.
+    if (data.answers) {
+      try {
+        scheduleDemoBuild(result.submission.id)
+      } catch (demoError) {
+        console.error("[POST /api/intake] Could not schedule the demo build:", demoError)
+      }
     }
 
     return NextResponse.json(

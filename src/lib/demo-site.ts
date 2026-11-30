@@ -5,6 +5,8 @@ import { and, eq, isNull, ne, or } from "drizzle-orm"
 import { getDb } from "@/src/db"
 import { intakeSubmissions } from "@/src/db/schema/intake-submissions"
 import { parseIntakeNotes } from "@/src/lib/intake-data"
+import type { DesignOptionsState } from "@/src/lib/intake/design-options"
+import type { JobRow } from "@/src/lib/intake/job-status"
 
 /**
  * Local demo builds: the "Generate demo site" button runs agent/pipeline/run.py on this machine.
@@ -185,4 +187,69 @@ export async function startDemoBuild(submissionId: string): Promise<StartOutcome
   }
   if (!pid) return fail(`Could not start ${python}. Set AGENT_PYTHON or create agent/.venv.`)
   return "started"
+}
+
+// ---------- The submitter's side: status page and design picker ----------
+
+export type DesignChoiceFields = DemoFields & { id: string; designChoice: string | null }
+
+/**
+ * The status page's job row while the demo build stands in for the pipeline. Nothing writes intake_jobs yet,
+ * so a job that is still queued takes its progress from the demo build: building, then the submitter's turn
+ * to choose, then BUILD review once they have.
+ */
+export function demoJobRow(job: JobRow, demo: Pick<DesignChoiceFields, "demoStatus" | "designChoice">): JobRow {
+  if (job.status && job.status !== "queued") return job
+  switch (demo.demoStatus) {
+    case "running": return { ...job, status: "in_progress", currentStage: "CODE_GENERATION" }
+    case "failed": return { ...job, status: "failed", currentStage: "CODE_GENERATION" }
+    case "succeeded": return { ...job, status: demo.designChoice ? "awaiting_review" : "awaiting_selection" }
+    default: return job
+  }
+}
+
+/** The design picker's view of a demo build (src/lib/intake/design-options.ts): one option per family, keyed by family. */
+export function designOptionsFromDemo(
+  referenceNo: string,
+  demo: Pick<DesignChoiceFields, "demoStatus" | "demoUrl" | "designChoice">,
+  variants: DemoVariant[],
+): DesignOptionsState {
+  const status = demo.designChoice ? "submitted" : demo.demoStatus === "succeeded" ? "ready" : demo.demoStatus === "failed" ? "failed" : "generating"
+  return {
+    referenceNo,
+    status,
+    options: variants.map(({ family, url }) => ({ id: family, family, previewUrl: url, recommended: url === demo.demoUrl })),
+    selectedOptionId: demo.designChoice,
+  }
+}
+
+/** A submission's demo build and design choice by reference number, finished from its job folder if it was running; null if unknown. */
+export async function findDesignChoice(referenceNo: string): Promise<DesignChoiceFields | null> {
+  const [row] = await getDb()
+    .select({
+      id: intakeSubmissions.id,
+      demoStatus: intakeSubmissions.demoStatus,
+      demoUrl: intakeSubmissions.demoUrl,
+      demoError: intakeSubmissions.demoError,
+      demoStartedAt: intakeSubmissions.demoStartedAt,
+      designChoice: intakeSubmissions.designChoice,
+    })
+    .from(intakeSubmissions)
+    .where(eq(intakeSubmissions.referenceNo, referenceNo))
+    .limit(1)
+  return row ? settleDemo(row) : null
+}
+
+/** Records the submitter's choice once, and only on a finished build. False when a choice already exists or the build is not done. */
+export async function saveDesignChoice(submissionId: string, family: string): Promise<boolean> {
+  const saved = await getDb()
+    .update(intakeSubmissions)
+    .set({ designChoice: family })
+    .where(and(
+      eq(intakeSubmissions.id, submissionId),
+      isNull(intakeSubmissions.designChoice),
+      eq(intakeSubmissions.demoStatus, "succeeded"),
+    ))
+    .returning({ id: intakeSubmissions.id })
+  return saved.length > 0
 }

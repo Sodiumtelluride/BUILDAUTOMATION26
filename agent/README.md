@@ -246,7 +246,10 @@ AGENT_PYTHON=/path/to/python                   # default: agent/.venv/bin/python
 BUILD_TEMPLATE_SOURCE=/path/or/git/url         # default: ../BUILD_TEMPLATE_REPO (committed HEAD only)
 ```
 
-Open an intake under `/intakes` and press **Generate demo site** at the bottom. The run is detached from the
+A new submission from `/intake` starts a build on its own: the submitter's status page follows it, then sends them
+to `/intake/designs/<reference>` to pick one of the families, and the choice is saved as `design_choice` (shown on
+the intake page in the console). To build one by hand,
+open an intake under `/intakes` and press **Generate demo site** at the bottom. The run is detached from the
 console: reload the page to see it finish. The row's `demo_url`, `demo_status` and `demo_error` are filled from the
 job folder's `result.json` on the next page load, so restarting `next dev` mid-run is safe.
 
