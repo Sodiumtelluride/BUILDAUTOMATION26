@@ -61,7 +61,9 @@ _DEFAULTS: Dict[str, Dict[str, Any]] = {
         "max_retries": 5,
     },
     "CONTENT": {
-        "model_id": "claude-haiku-4-5-20251001",
+        # Claude model for the Content Agent's tool loop (provider "anthropic"); the local
+        # provider uses AGENT_LOCAL_MODEL_ID instead.
+        "model_id": "claude-haiku-5-5",
         "token_budget": 16_000,
         "cost_budget_usd": 0.10,
     },

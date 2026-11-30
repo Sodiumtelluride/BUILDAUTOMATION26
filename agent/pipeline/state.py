@@ -184,6 +184,21 @@ class ContentOutput(BaseModel):
     """Written exclusively by the CONTENT node."""
 
     page_copy: Dict[str, Any]
+    """The site's content.json after the Content Agent ran (site name, nav, every section's block values)."""
+    model: Optional[str] = None
+    """Which model wrote it, as "<provider>:<model id>" (e.g. "ollama:qwen2.5:32b-instruct")."""
+    filled: List[str] = Field(default_factory=list)
+    """"<section id>/<block id>" for every placeholder the agent replaced."""
+    invented: List[str] = Field(default_factory=list)
+    """The filled blocks holding sample facts the intake did not give (numbers, names, dates): a reviewer confirms them."""
+    remaining: List[str] = Field(default_factory=list)
+    """Placeholders still on the site when the agent stopped."""
+    flags: List[Dict[str, str]] = Field(default_factory=list)
+    """Advisory ``{code, detail}`` entries for the reviewer, reported next to the design spec's flags."""
+    steps: int = 0
+    """Model calls the agent made."""
+    preview_url: Optional[str] = None
+    """Where the rebuilt demo is served, when the rebuild had to move it off CODE_GENERATION's port."""
     generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

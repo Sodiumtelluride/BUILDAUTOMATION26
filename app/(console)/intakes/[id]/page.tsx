@@ -2,7 +2,15 @@ import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { auth } from "@/src/auth"
 import { CARD, NoAccess, StatusPill } from "@/src/components/dashboard-panels"
-import { demoSitesDir, settleDemo, type DemoFields } from "@/src/lib/demo-site"
+import {
+  contentModelChoices,
+  defaultContentModel,
+  demoSitesDir,
+  readDemoReport,
+  settleDemo,
+  type DemoFields,
+  type DemoReport,
+} from "@/src/lib/demo-site"
 import { answerGroups, getIntake, REVIEW_ROLES } from "@/src/lib/intake-data"
 import { generateDemoSite } from "./actions"
 
@@ -101,13 +109,17 @@ export default async function IntakeDetailPage({ params }: { params: Promise<{ i
           </pre>
         </details>
       )}
-      <DemoSiteCard intake={intake} enabled={demoSitesDir() !== null} />
+      <DemoSiteCard
+        intake={intake}
+        enabled={demoSitesDir() !== null}
+        report={intake.demoStatus === "succeeded" ? readDemoReport(intake.id) : null}
+      />
     </main>
   )
 }
 
-/** The local demo build: status, link or error, and the button that starts a run. */
-function DemoSiteCard({ intake, enabled }: { intake: DemoFields & { id: string }; enabled: boolean }) {
+/** The local demo build: status, link or error, the reviewer notes, and the model picker and button that start a run. */
+function DemoSiteCard({ intake, enabled, report }: { intake: DemoFields & { id: string }; enabled: boolean; report: DemoReport | null }) {
   if (!enabled && !intake.demoStatus) return null
   const running = intake.demoStatus === "running"
   return (
@@ -128,13 +140,29 @@ function DemoSiteCard({ intake, enabled }: { intake: DemoFields & { id: string }
             {intake.demoUrl}
           </a>
         )}
+        {report && <DemoReportNotes report={report} />}
         {intake.demoStatus === "failed" && intake.demoError && (
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-xs text-zinc-300">{intake.demoError}</pre>
         )}
         {!intake.demoStatus && <p className="text-zinc-400">Build a demo of this site from the answers above. It runs on this machine.</p>}
       </div>
       {enabled ? (
-        <form action={generateDemoSite.bind(null, intake.id)} className="mt-4">
+        <form action={generateDemoSite.bind(null, intake.id)} className="mt-4 flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-zinc-400">
+            Content agent model
+            <select
+              name="contentModel"
+              defaultValue={defaultContentModel()}
+              disabled={running}
+              className="min-h-11 rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 focus:border-violet-400/70 focus:outline-none disabled:opacity-50"
+            >
+              {contentModelChoices().map((choice) => (
+                <option key={choice.value} value={choice.value} disabled={!choice.available}>
+                  {choice.available ? choice.label : `${choice.label}: no API key`}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="submit"
             disabled={running}
@@ -147,5 +175,28 @@ function DemoSiteCard({ intake, enabled }: { intake: DemoFields & { id: string }
         <p className="mt-4 text-xs text-zinc-500">Demo builds run only on the machine with DEMO_SITES_DIR set.</p>
       )}
     </section>
+  )
+}
+
+/** Which model wrote the copy, and every flag the run raised (design and content) for the reviewer to check. */
+function DemoReportNotes({ report }: { report: DemoReport }) {
+  return (
+    <div className="space-y-2 pt-1">
+      {report.contentModel && (
+        <p className="text-zinc-400">
+          Copy written by <span className="font-mono text-zinc-200">{report.contentModel}</span>
+        </p>
+      )}
+      {report.flags.length > 0 && (
+        <ul className="space-y-1.5">
+          {report.flags.map((flag, i) => (
+            <li key={`${flag.code}-${i}`} className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <span className="font-mono font-medium">{flag.code}</span>
+              {flag.detail && <span className="text-amber-100/80">: {flag.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

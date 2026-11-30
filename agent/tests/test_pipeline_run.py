@@ -36,8 +36,12 @@ def _patch(monkeypatch: pytest.MonkeyPatch, reply: Dict[str, Any], build: Any = 
     async def provide(system: str, user: str) -> str:
         return json.dumps(reply)
 
+    async def no_content(state: PipelineState, job_dir: pathlib.Path, provider: str) -> Dict[str, Any]:
+        return {}  # the Content Agent has its own tests (test_content_agent.py)
+
     monkeypatch.setattr(run_module, "provider_named", lambda name: provide)
     monkeypatch.setattr(run_module, "run_code_generation", lambda state, job_dir, template_source: build(state))
+    monkeypatch.setattr(run_module, "run_content", no_content)
 
 
 def _result(job_dir: pathlib.Path) -> Dict[str, Any]:
