@@ -10,7 +10,7 @@ register("./helpers/typescript-loader.mjs", import.meta.url, { data: { mocks: {
   "@/src/db": `data:text/javascript,${encodeURIComponent("export function getDb() { return globalThis.__fakeDb; }")}`,
 } } });
 
-const { START_GRACE_MS, demoVariants, settlement, settleDemo, startDemoBuild, variantsOf } = await import("../src/lib/demo-site.ts");
+const { START_GRACE_MS, demoJobRow, demoVariants, designOptionsFromDemo, settlement, settleDemo, startDemoBuild, variantsOf } = await import("../src/lib/demo-site.ts");
 
 const ID = "3f2b8c1e-7a4d-4e5f-9b6a-1c2d3e4f5a6b";
 const NOTES = JSON.stringify({ version: 1, answers: { organizationName: "Org" }, attachments: [], organizationId: "o", jobId: "j" });
@@ -128,4 +128,42 @@ test("an intake without saved answers fails instead of starting", async () => {
   globalThis.__fakeDb = db;
   assert.equal(await startDemoBuild(ID), "failed");
   assert.equal(updates.at(-1).demoStatus, "failed");
+});
+
+// ---------- the submitter's side ----------
+
+const queuedJob = { status: "queued", currentStage: "intake_received", liveUrl: null, updatedAt: started };
+
+test("a queued job takes its progress from the demo build", () => {
+  const row = (demoStatus, designChoice = null) => demoJobRow(queuedJob, { demoStatus, designChoice });
+  assert.equal(row(null), queuedJob);
+  assert.deepEqual(row("running"), { ...queuedJob, status: "in_progress", currentStage: "CODE_GENERATION" });
+  assert.deepEqual(row("failed"), { ...queuedJob, status: "failed", currentStage: "CODE_GENERATION" });
+  assert.equal(row("succeeded").status, "awaiting_selection");
+  assert.equal(row("succeeded", "civic").status, "awaiting_review");
+});
+
+test("a job the pipeline has moved on is never overridden by the demo build", () => {
+  const reviewing = { ...queuedJob, status: "awaiting_review" };
+  assert.equal(demoJobRow(reviewing, { demoStatus: "running", designChoice: null }), reviewing);
+});
+
+test("the design picker sees one option per family, the agent's pick recommended", () => {
+  const variants = [{ family: "classic", url: "http://localhost:5001" }, { family: "civic", url: "http://localhost:5002" }];
+  const demo = { demoStatus: "succeeded", demoUrl: "http://localhost:5002", designChoice: null };
+  assert.deepEqual(designOptionsFromDemo("INT-20261130-ABC123", demo, variants), {
+    referenceNo: "INT-20261130-ABC123",
+    status: "ready",
+    options: [
+      { id: "classic", family: "classic", previewUrl: "http://localhost:5001", recommended: false },
+      { id: "civic", family: "civic", previewUrl: "http://localhost:5002", recommended: true },
+    ],
+    selectedOptionId: null,
+  });
+  assert.equal(designOptionsFromDemo("R", { ...demo, demoStatus: "running" }, []).status, "generating");
+  assert.equal(designOptionsFromDemo("R", { ...demo, demoStatus: null }, []).status, "generating");
+  assert.equal(designOptionsFromDemo("R", { ...demo, demoStatus: "failed" }, []).status, "failed");
+  const chosen = designOptionsFromDemo("R", { ...demo, designChoice: "classic" }, variants);
+  assert.equal(chosen.status, "submitted");
+  assert.equal(chosen.selectedOptionId, "classic");
 });

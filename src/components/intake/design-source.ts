@@ -2,9 +2,9 @@ import { parseDesignOptions, type DesignOptionsState } from "@/src/lib/intake/de
 import { createMockJourney, getMockJourney, isIntakeMockEnabled, type MockJourney } from "./mock-journey";
 
 // Where the design selection page gets its data. The HTTP source speaks the
-// proposed contract in src/lib/intake/design-options.ts; the mock (shared with
-// the status page, see mock-journey.ts) stands in until a backend implements
-// it. Turn the mock on with NEXT_PUBLIC_INTAKE_MOCK=1.
+// contract in src/lib/intake/design-options.ts; the mock (shared with the
+// status page, see mock-journey.ts) stands in for it. Turn the mock on with
+// NEXT_PUBLIC_INTAKE_MOCK=1.
 
 export type LoadResult =
   | { kind: "ok"; data: DesignOptionsState }

@@ -1,9 +1,9 @@
 // Design selection: the nonprofit compares the generated design alternatives
 // and picks one before content generation starts.
 //
-// PROPOSED CONTRACT — the frontend is built against this, but no backend
-// implements it yet (the UI runs on a mock; see design-source.ts). Agree it with
-// the agent owner before wiring the real routes.
+// CONTRACT — implemented by app/api/intake/designs from the local demo build
+// (src/lib/demo-site.ts: one option per theme family, id = family). The mock in
+// design-source.ts stands in when NEXT_PUBLIC_INTAKE_MOCK=1.
 //
 //   GET  /api/intake/designs/{referenceNo}
 //     200 { success: true, data: DesignOptionsState }
