@@ -1,5 +1,5 @@
 {
-  "id": "0e73806c-1fc7-47de-b262-ca3361e6d02d",
+  "id": "e3db790b-d120-4548-8c88-6b2964f03e11",
   "prevId": "6c6718e4-c892-422c-a9ca-3602e0a20ce9",
   "version": "7",
   "dialect": "postgresql",
@@ -577,6 +577,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "demo_url": {
+          "name": "demo_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "demo_status": {
+          "name": "demo_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "demo_error": {
+          "name": "demo_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "demo_started_at": {
+          "name": "demo_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -585,23 +609,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "intake_submissions_reference_no_idx": {
-          "name": "intake_submissions_reference_no_idx",
-          "columns": [
-            {
-              "expression": "reference_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

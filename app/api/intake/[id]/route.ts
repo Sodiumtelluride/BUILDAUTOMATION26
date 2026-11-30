@@ -5,14 +5,13 @@ import { organizations } from "@/src/db/schema/organizations"
 import { intakeJobs } from "@/src/db/schema/intake-jobs"
 import { intakeSubmissions } from "@/src/db/schema/intake-submissions"
 import { auth } from "@/src/auth"
+import { REVIEW_ROLES, UUID_RE } from "@/src/lib/intake-data"
 import { submissionLinks } from "@/src/lib/intake/job-status"
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function authorizeReviewer() {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
-  if (!["admin", "reviewer"].includes(session.user.role)) return NextResponse.json({ success: false, error: "Reviewer access required" }, { status: 403 })
+  if (!REVIEW_ROLES.includes(session.user.role)) return NextResponse.json({ success: false, error: "Reviewer access required" }, { status: 403 })
   return null
 }
 
