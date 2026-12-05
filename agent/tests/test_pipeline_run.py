@@ -15,7 +15,7 @@ import pytest
 
 from pipeline import run as run_module
 from pipeline.nodes import code_generation
-from pipeline.nodes.code_generation import BuildError, run_code_generation, site_env, started_at, stop_previous_servers
+from pipeline.nodes.code_generation import BuildError, run_code_generation, site_env, started_at, stop_previous_server, stop_previous_servers
 from pipeline.state import CodeGenerationOutput, PipelineState
 from pipeline.template_spec.prompt import FLAG_LOGO_UNREADABLE
 
@@ -43,8 +43,12 @@ def _patch(monkeypatch: pytest.MonkeyPatch, reply: Dict[str, Any], build: Any = 
     async def provide(system: str, user: str) -> str:
         return json.dumps(reply)
 
+    async def no_content(state: PipelineState, job_dir: pathlib.Path, provider: str) -> Dict[str, Any]:
+        return {}  # the Content Agent has its own tests (test_content_agent.py)
+
     monkeypatch.setattr(run_module, "provider_named", lambda name: provide)
     monkeypatch.setattr(run_module, "run_code_generation", lambda state, job_dir, template_source: build(state))
+    monkeypatch.setattr(run_module, "run_content", no_content)
 
 
 def _result(job_dir: pathlib.Path) -> Dict[str, Any]:
@@ -215,6 +219,25 @@ def test_every_previous_server_for_this_job_is_stopped(tmp_path: pathlib.Path) -
             if s.poll() is None:
                 s.kill()
                 s.wait()
+
+
+def test_content_rerun_stops_only_the_selected_family(tmp_path: pathlib.Path) -> None:
+    servers = {
+        family: subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        for family in ("classic", "bold")
+    }
+    try:
+        pid_file = tmp_path / "server.pid"
+        pid_file.write_text("".join(f"{server.pid} {started_at(server.pid)}|{family}\n" for family, server in servers.items()))
+        stop_previous_server(tmp_path, "bold")
+        assert servers["bold"].wait(timeout=5) != 0
+        assert servers["classic"].poll() is None
+        assert pid_file.read_text().startswith(f"{servers['classic'].pid} ")
+    finally:
+        for server in servers.values():
+                if server.poll() is None:
+                    server.kill()
+                    server.wait()
 
 
 def test_run_command_failure_reports_the_log_tail(tmp_path: pathlib.Path) -> None:

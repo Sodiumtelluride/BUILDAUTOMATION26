@@ -173,7 +173,7 @@ class CodeGenerationOutput(BaseModel):
 
     repo_url: str
     preview_url: Optional[str] = None
-    """Where the built demo is being served (local: http://localhost:<port>), in the family the design spec chose."""
+    """Where the built demo is being served (local: http://localhost:<port>)."""
     preview_variants: Dict[str, str] = Field(default_factory=dict)
     """theme family -> URL of the same site built in that family, in the template catalog's order."""
     template_commit: Optional[str] = None
@@ -186,6 +186,21 @@ class ContentOutput(BaseModel):
     """Written exclusively by the CONTENT node."""
 
     page_copy: Dict[str, Any]
+    """The site's content.json after the Content Agent ran (site name, nav, every section's block values)."""
+    model: Optional[str] = None
+    """Which model wrote it, as "<provider>:<model id>" (e.g. "ollama:qwen2.5:32b-instruct")."""
+    filled: List[str] = Field(default_factory=list)
+    """"<section id>/<block id>" for every placeholder the agent replaced."""
+    invented: List[str] = Field(default_factory=list)
+    """The filled blocks holding sample facts the intake did not give (numbers, names, dates): a reviewer confirms them."""
+    remaining: List[str] = Field(default_factory=list)
+    """Placeholders still on the site when the agent stopped."""
+    flags: List[Dict[str, str]] = Field(default_factory=list)
+    """Advisory ``{code, detail}`` entries for the reviewer, reported next to the design spec's flags."""
+    steps: int = 0
+    """Model calls the agent made."""
+    preview_url: Optional[str] = None
+    """Where the rebuilt demo is served, when the rebuild had to move it off CODE_GENERATION's port."""
     generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

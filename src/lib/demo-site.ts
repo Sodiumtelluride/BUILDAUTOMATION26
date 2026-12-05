@@ -20,6 +20,33 @@ import type { JobRow } from "@/src/lib/intake/job-status"
 /** A run younger than this is never declared dead: its files may not exist yet. */
 export const START_GRACE_MS = 60_000
 
+/** The models the Content Agent can run on (agent/pipeline/content/models.py): local for testing, Claude for production. */
+export const CONTENT_MODELS = {
+  ollama: "Local model (Ollama)",
+  anthropic: "Claude (API)",
+} as const
+export type ContentModel = keyof typeof CONTENT_MODELS
+
+export function isContentModel(value: unknown): value is ContentModel {
+  return typeof value === "string" && Object.hasOwn(CONTENT_MODELS, value)
+}
+
+/** Each model, and whether this machine can run it: Claude needs ANTHROPIC_API_KEY. */
+export function contentModelChoices(): { value: ContentModel; label: string; available: boolean }[] {
+  return (Object.keys(CONTENT_MODELS) as ContentModel[]).map((value) => ({
+    value,
+    label: CONTENT_MODELS[value],
+    available: value !== "anthropic" || Boolean(process.env.ANTHROPIC_API_KEY),
+  }))
+}
+
+/** AGENT_CONTENT_PROVIDER when it names a model this machine can run, else the local model. */
+export function defaultContentModel(): ContentModel {
+  const configured = process.env.AGENT_CONTENT_PROVIDER
+  const choice = contentModelChoices().find((c) => c.value === configured && c.available)
+  return choice?.value ?? "ollama"
+}
+
 export type DemoFields = {
   demoStatus: string | null
   demoUrl: string | null
@@ -27,7 +54,10 @@ export type DemoFields = {
   demoStartedAt: Date | null
 }
 
-type RunResult = { status?: unknown; url?: unknown; variants?: unknown; error?: unknown; finished_at?: unknown }
+type RunResult = { status?: unknown; url?: unknown; variants?: unknown; error?: unknown; finished_at?: unknown; flags?: unknown; content_model?: unknown }
+
+/** Notes for the reviewer from the last finished run: which model wrote the copy, and the design and content flags. */
+export type DemoReport = { contentModel: string | null; flags: { code: string; detail: string }[] }
 
 /** The same site built in one theme family of the template. */
 export type DemoVariant = { family: string; url: string }
@@ -68,6 +98,19 @@ function readResult(dir: string): RunResult | null {
   } catch {
     return null
   }
+}
+
+/** The last finished run's report, read from its result.json; null when there is none on this machine. */
+export function readDemoReport(submissionId: string): DemoReport | null {
+  const root = demoSitesDir()
+  const result = root ? readResult(jobDir(root, submissionId)) : null
+  if (!result || result.status !== "succeeded") return null
+  const flags = Array.isArray(result.flags)
+    ? result.flags.flatMap((f) =>
+        f && typeof f.code === "string" ? [{ code: f.code, detail: typeof f.detail === "string" ? f.detail : "" }] : [],
+      )
+    : []
+  return { contentModel: typeof result.content_model === "string" ? result.content_model : null, flags }
 }
 
 function runIsAlive(dir: string): boolean {
@@ -134,8 +177,9 @@ export type StartOutcome = "started" | "busy" | "unavailable" | "failed"
 /**
  * Claim the row (refused while a build is already running) and start the agent fully detached:
  * stdin from intake.json, output to run.log, its own process group, no pipes back to this server.
+ * `contentModel` is the model behind the Content Agent, the run's last step.
  */
-export async function startDemoBuild(submissionId: string): Promise<StartOutcome> {
+export async function startDemoBuild(submissionId: string, contentModel: ContentModel = defaultContentModel()): Promise<StartOutcome> {
   const root = demoSitesDir()
   if (!root) return "unavailable"
   const db = getDb()
@@ -168,7 +212,8 @@ export async function startDemoBuild(submissionId: string): Promise<StartOutcome
     const input = openSync(path.join(dir, "intake.json"), "r")
     const log = openSync(path.join(dir, "run.log"), "w")
     try {
-      const child = spawn(/* turbopackIgnore: true */ python, ["-m", "pipeline.run", "--job-dir", dir], {
+      const args = ["-m", "pipeline.run", "--job-dir", dir, "--content-provider", contentModel]
+      const child = spawn(/* turbopackIgnore: true */ python, args, {
         cwd: agentDir,
         env: agentEnv(),
         detached: true,
@@ -188,7 +233,6 @@ export async function startDemoBuild(submissionId: string): Promise<StartOutcome
   if (!pid) return fail(`Could not start ${python}. Set AGENT_PYTHON or create agent/.venv.`)
   return "started"
 }
-
 // ---------- The submitter's side: status page and design picker ----------
 
 export type DesignChoiceFields = DemoFields & { id: string; designChoice: string | null }
