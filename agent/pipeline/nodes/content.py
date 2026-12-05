@@ -68,7 +68,7 @@ def rebuild_and_restart(site: Path, job_dir: Path, preview_url: str) -> str:
     env = site_env()
     log = job_dir / "content-build.log"
     log.write_text("")
-    stop_previous_server(job_dir)
+    stop_previous_server(job_dir, site.name)
     run_command(["npm", "run", "build"], site, env, log)
 
     port = urlparse(preview_url).port
@@ -77,8 +77,10 @@ def rebuild_and_restart(site: Path, job_dir: Path, preview_url: str) -> str:
         time.sleep(0.25)
     if port is None or _port_in_use(port):
         port = free_port()
-    pid = start_server(site, port, env, job_dir / "server.log")
-    (job_dir / "server.pid").write_text(f"{pid} {started_at(pid) or ''}\n")
+    pid = start_server(site, port, env, job_dir / f"server-{site.name}.log")
+    pid_file = job_dir / "server.pid"
+    with pid_file.open("a") as out:
+        out.write(f"{pid} {started_at(pid) or ''}|{site.name}\n")
     url = f"http://localhost:{port}"
     wait_until_up(url, pid)
     return url

@@ -5,6 +5,8 @@ import { and, eq, isNull, ne, or } from "drizzle-orm"
 import { getDb } from "@/src/db"
 import { intakeSubmissions } from "@/src/db/schema/intake-submissions"
 import { parseIntakeNotes } from "@/src/lib/intake-data"
+import type { DesignOptionsState } from "@/src/lib/intake/design-options"
+import type { JobRow } from "@/src/lib/intake/job-status"
 
 /**
  * Local demo builds: the "Generate demo site" button runs agent/pipeline/run.py on this machine.
@@ -52,10 +54,13 @@ export type DemoFields = {
   demoStartedAt: Date | null
 }
 
-type RunResult = { status?: unknown; url?: unknown; error?: unknown; finished_at?: unknown; flags?: unknown; content_model?: unknown }
+type RunResult = { status?: unknown; url?: unknown; variants?: unknown; error?: unknown; finished_at?: unknown; flags?: unknown; content_model?: unknown }
 
 /** Notes for the reviewer from the last finished run: which model wrote the copy, and the design and content flags. */
 export type DemoReport = { contentModel: string | null; flags: { code: string; detail: string }[] }
+
+/** The same site built in one theme family of the template. */
+export type DemoVariant = { family: string; url: string }
 
 export function demoSitesDir(): string | null {
   return process.env.DEMO_SITES_DIR || null
@@ -122,6 +127,26 @@ function runIsAlive(dir: string): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM"
   }
+}
+
+/** The variants listed in a run's result.json, in the agent's order; [] for anything malformed. */
+export function variantsOf(result: RunResult | null): DemoVariant[] {
+  if (!Array.isArray(result?.variants)) return []
+  return result.variants.flatMap((v: unknown) => {
+    const { family, url } = (v ?? {}) as { family?: unknown; url?: unknown }
+    return typeof family === "string" && typeof url === "string" ? [{ family, url }] : []
+  })
+}
+
+/**
+ * Every family the finished build serves, read from the job folder (the row keeps only the agent's pick as demo_url).
+ * Empty when the folder is gone or the build is not a finished success.
+ */
+export function demoVariants(row: DemoFields & { id: string }): DemoVariant[] {
+  const root = demoSitesDir()
+  if (!root || row.demoStatus !== "succeeded") return []
+  const result = readResult(jobDir(root, row.id))
+  return result?.status === "succeeded" && result.url === row.demoUrl ? variantsOf(result) : []
 }
 
 /** If the row's build is "running", finish it from result.json or a dead process. Returns the row as it now stands. */
@@ -207,4 +232,68 @@ export async function startDemoBuild(submissionId: string, contentModel: Content
   }
   if (!pid) return fail(`Could not start ${python}. Set AGENT_PYTHON or create agent/.venv.`)
   return "started"
+}
+// ---------- The submitter's side: status page and design picker ----------
+
+export type DesignChoiceFields = DemoFields & { id: string; designChoice: string | null }
+
+/**
+ * The status page's job row while the demo build stands in for the pipeline. Nothing writes intake_jobs yet,
+ * so a job that is still queued takes its progress from the demo build: building, then the submitter's turn
+ * to choose, then BUILD review once they have.
+ */
+export function demoJobRow(job: JobRow, demo: Pick<DesignChoiceFields, "demoStatus" | "designChoice">): JobRow {
+  if (job.status && job.status !== "queued") return job
+  switch (demo.demoStatus) {
+    case "running": return { ...job, status: "in_progress", currentStage: "CODE_GENERATION" }
+    case "failed": return { ...job, status: "failed", currentStage: "CODE_GENERATION" }
+    case "succeeded": return { ...job, status: demo.designChoice ? "awaiting_review" : "awaiting_selection" }
+    default: return job
+  }
+}
+
+/** The design picker's view of a demo build (src/lib/intake/design-options.ts): one option per family, keyed by family. */
+export function designOptionsFromDemo(
+  referenceNo: string,
+  demo: Pick<DesignChoiceFields, "demoStatus" | "demoUrl" | "designChoice">,
+  variants: DemoVariant[],
+): DesignOptionsState {
+  const status = demo.designChoice ? "submitted" : demo.demoStatus === "succeeded" ? "ready" : demo.demoStatus === "failed" ? "failed" : "generating"
+  return {
+    referenceNo,
+    status,
+    options: variants.map(({ family, url }) => ({ id: family, family, previewUrl: url, recommended: url === demo.demoUrl })),
+    selectedOptionId: demo.designChoice,
+  }
+}
+
+/** A submission's demo build and design choice by reference number, finished from its job folder if it was running; null if unknown. */
+export async function findDesignChoice(referenceNo: string): Promise<DesignChoiceFields | null> {
+  const [row] = await getDb()
+    .select({
+      id: intakeSubmissions.id,
+      demoStatus: intakeSubmissions.demoStatus,
+      demoUrl: intakeSubmissions.demoUrl,
+      demoError: intakeSubmissions.demoError,
+      demoStartedAt: intakeSubmissions.demoStartedAt,
+      designChoice: intakeSubmissions.designChoice,
+    })
+    .from(intakeSubmissions)
+    .where(eq(intakeSubmissions.referenceNo, referenceNo))
+    .limit(1)
+  return row ? settleDemo(row) : null
+}
+
+/** Records the submitter's choice once, and only on a finished build. False when a choice already exists or the build is not done. */
+export async function saveDesignChoice(submissionId: string, family: string): Promise<boolean> {
+  const saved = await getDb()
+    .update(intakeSubmissions)
+    .set({ designChoice: family })
+    .where(and(
+      eq(intakeSubmissions.id, submissionId),
+      isNull(intakeSubmissions.designChoice),
+      eq(intakeSubmissions.demoStatus, "succeeded"),
+    ))
+    .returning({ id: intakeSubmissions.id })
+  return saved.length > 0
 }

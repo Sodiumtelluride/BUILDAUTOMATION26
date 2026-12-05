@@ -6,10 +6,12 @@ import {
   contentModelChoices,
   defaultContentModel,
   demoSitesDir,
+  demoVariants,
   readDemoReport,
   settleDemo,
-  type DemoFields,
   type DemoReport,
+  type DemoVariant,
+  type DesignChoiceFields,
 } from "@/src/lib/demo-site"
 import { answerGroups, getIntake, REVIEW_ROLES } from "@/src/lib/intake-data"
 import { generateDemoSite } from "./actions"
@@ -113,13 +115,24 @@ export default async function IntakeDetailPage({ params }: { params: Promise<{ i
         intake={intake}
         enabled={demoSitesDir() !== null}
         report={intake.demoStatus === "succeeded" ? readDemoReport(intake.id) : null}
+        variants={demoVariants(intake)}
       />
     </main>
   )
 }
 
 /** The local demo build: status, link or error, the reviewer notes, and the model picker and button that start a run. */
-function DemoSiteCard({ intake, enabled, report }: { intake: DemoFields & { id: string }; enabled: boolean; report: DemoReport | null }) {
+function DemoSiteCard({
+  intake,
+  enabled,
+  report,
+  variants,
+}: {
+  intake: DesignChoiceFields
+  enabled: boolean
+  report: DemoReport | null
+  variants: DemoVariant[]
+}) {
   if (!enabled && !intake.demoStatus) return null
   const running = intake.demoStatus === "running"
   return (
@@ -132,15 +145,16 @@ function DemoSiteCard({ intake, enabled, report }: { intake: DemoFields & { id: 
         {running && (
           <p className="text-zinc-400">
             Building since {intake.demoStartedAt?.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) ?? "just now"}.
-            This takes several minutes; reload the page to check.
+            The site is built once per theme family, so this takes several minutes; reload the page to check.
           </p>
         )}
-        {intake.demoStatus === "succeeded" && intake.demoUrl && (
+        {intake.demoStatus === "succeeded" && intake.demoUrl && variants.length === 0 && (
           <a href={intake.demoUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-100 underline underline-offset-4">
             {intake.demoUrl}
           </a>
         )}
         {report && <DemoReportNotes report={report} />}
+        {intake.demoStatus === "succeeded" && variants.length > 0 && <StyleGallery variants={variants} chosenUrl={intake.demoUrl} designChoice={intake.designChoice} />}
         {intake.demoStatus === "failed" && intake.demoError && (
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-xs text-zinc-300">{intake.demoError}</pre>
         )}
@@ -197,6 +211,46 @@ function DemoReportNotes({ report }: { report: DemoReport }) {
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+/**
+ * The same site in every theme family: a scaled live preview of each, the agent's own pick and the nonprofit's choice marked.
+ * The iframe is rendered four times wider than its tile and scaled to a quarter, so each preview shows a desktop layout.
+ */
+function StyleGallery({ variants, chosenUrl, designChoice }: { variants: DemoVariant[]; chosenUrl: string | null; designChoice: string | null }) {
+  return (
+    <div>
+      <p className="text-zinc-400">
+        {variants.length} styles of the same site. The agent picked {variants.find((v) => v.url === chosenUrl)?.family ?? "one"} for this intake.
+        {designChoice && <> The nonprofit chose <span className="capitalize text-zinc-100">{designChoice}</span>.</>}
+      </p>
+      <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {variants.map(({ family, url }) => (
+          <li key={family} className="overflow-hidden rounded-xl border border-white/10 bg-black/30">
+            <div className="flex items-center justify-between gap-3 px-3 py-2">
+              <p className="flex items-center gap-2 text-sm">
+                <span className="font-medium capitalize text-zinc-100">{family}</span>
+                {url === chosenUrl && <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-zinc-300">Agent&apos;s pick</span>}
+                {family === designChoice && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-900">Nonprofit&apos;s choice</span>}
+              </p>
+              <a href={url} target="_blank" rel="noreferrer" className="text-xs text-zinc-300 underline underline-offset-4 hover:text-zinc-100">
+                Open ↗
+              </a>
+            </div>
+            <a href={url} target="_blank" rel="noreferrer" aria-label={`Open the ${family} style`} className="relative block aspect-[4/3] overflow-hidden bg-white">
+              <iframe
+                src={url}
+                title={`${family} style preview`}
+                loading="lazy"
+                tabIndex={-1}
+                className="pointer-events-none absolute left-0 top-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
+              />
+            </a>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

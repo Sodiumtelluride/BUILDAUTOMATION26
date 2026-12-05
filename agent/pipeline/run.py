@@ -11,7 +11,11 @@ stdin is the JSON the intake API stores in intake_submissions.notes. The run
 always ends by writing ``<job-dir>/result.json`` (atomically), whatever
 happens, and prints the same JSON as one line:
 
-    {"status": "succeeded", "url": "http://localhost:PORT", "template_commit": "...", "flags": [...], "content_model": "ollama:...", "finished_at": "..."}
+    {"status": "succeeded", "url": "http://localhost:PORT", "variants": [{"family": "classic", "url": "..."}, ...],
+     "template_commit": "...", "flags": [...], "finished_at": "..."}
+
+``url`` is the site in the family the design spec chose; ``variants`` lists the same site in every
+family the template offers, in the template's order.
     {"status": "failed", "error": "...", "finished_at": "..."}
 
 The admin console reads result.json to finish the intake row, so it does not
@@ -62,9 +66,15 @@ def outcome(state: PipelineState) -> Dict[str, Any]:
         return {"status": "failed", "error": "the run ended without a demo URL"}
     spec = state.design_output.design_spec if state.design_output is not None else None
     content = state.content_output
+    variants = dict(built.preview_variants)
+    if content is not None and content.preview_url:
+        family = Path(built.repo_url).name
+        if family in variants:
+            variants[family] = content.preview_url
     return {
         "status": "succeeded",
         "url": (content.preview_url if content is not None else None) or built.preview_url,
+        "variants": [{"family": family, "url": url} for family, url in variants.items()],
         "template_commit": built.template_commit,
         "flags": list((spec or {}).get("flags", [])) + (list(content.flags) if content is not None else []),
         "content_model": content.model if content is not None else None,
