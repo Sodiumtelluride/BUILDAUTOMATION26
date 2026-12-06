@@ -10,7 +10,19 @@ register("./helpers/typescript-loader.mjs", import.meta.url, { data: { mocks: {
   "@/src/db": `data:text/javascript,${encodeURIComponent("export function getDb() { return globalThis.__fakeDb; }")}`,
 } } });
 
-const { START_GRACE_MS, demoJobRow, demoVariants, designOptionsFromDemo, settlement, settleDemo, startDemoBuild, variantsOf } = await import("../src/lib/demo-site.ts");
+const {
+  START_GRACE_MS,
+  contentModelChoices,
+  defaultContentModel,
+  demoJobRow,
+  demoVariants,
+  designOptionsFromDemo,
+  readDemoReport,
+  settlement,
+  settleDemo,
+  startDemoBuild,
+  variantsOf,
+} = await import("../src/lib/demo-site.ts");
 
 const ID = "3f2b8c1e-7a4d-4e5f-9b6a-1c2d3e4f5a6b";
 const NOTES = JSON.stringify({ version: 1, answers: { organizationName: "Org" }, attachments: [], organizationId: "o", jobId: "j" });
@@ -128,6 +140,55 @@ test("an intake without saved answers fails instead of starting", async () => {
   globalThis.__fakeDb = db;
   assert.equal(await startDemoBuild(ID), "failed");
   assert.equal(updates.at(-1).demoStatus, "failed");
+});
+
+test("the chosen content model is passed to the run", async () => {
+  globalThis.__fakeDb = fakeDb([{ notes: NOTES }]).db;
+  const seen = path.join(root, "args.txt");
+  const fake = path.join(root, "fake-python-args.sh");
+  await writeFile(fake, `#!/bin/sh\necho "$@" > ${seen}\n`);
+  await chmod(fake, 0o755);
+  process.env.AGENT_PYTHON = fake;
+  try {
+    assert.equal(await startDemoBuild(ID, "anthropic"), "started");
+  } finally {
+    delete process.env.AGENT_PYTHON;
+  }
+  let output = "";
+  for (let i = 0; i < 200 && !output; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    output = await readFile(seen, "utf8").catch(() => "");
+  }
+  assert.match(output, /--content-provider anthropic\n$/);
+});
+
+test("Claude is offered only with an API key; the default falls back to the local model", () => {
+  const saved = { key: process.env.ANTHROPIC_API_KEY, provider: process.env.AGENT_CONTENT_PROVIDER };
+  try {
+    delete process.env.ANTHROPIC_API_KEY;
+    process.env.AGENT_CONTENT_PROVIDER = "anthropic";
+    assert.equal(contentModelChoices().find((c) => c.value === "anthropic").available, false);
+    assert.equal(defaultContentModel(), "ollama");
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    assert.equal(defaultContentModel(), "anthropic");
+    process.env.AGENT_CONTENT_PROVIDER = "gpt";
+    assert.equal(defaultContentModel(), "ollama");
+  } finally {
+    for (const [name, value] of [["ANTHROPIC_API_KEY", saved.key], ["AGENT_CONTENT_PROVIDER", saved.provider]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test("the report shows a succeeded run's content model and flags, and nothing for a failed one", async () => {
+  const dir = path.join(root, ID);
+  await mkdir(dir);
+  const flags = [{ code: "sample_content", detail: "stats-1/stats.stat_1" }, { code: 7 }, "junk"];
+  await writeFile(path.join(dir, "result.json"), JSON.stringify({ status: "succeeded", url: "http://localhost:7", flags, content_model: "ollama:qwen2.5:32b-instruct" }));
+  assert.deepEqual(readDemoReport(ID), { contentModel: "ollama:qwen2.5:32b-instruct", flags: [{ code: "sample_content", detail: "stats-1/stats.stat_1" }] });
+  await writeFile(path.join(dir, "result.json"), JSON.stringify({ status: "failed", error: "x" }));
+  assert.equal(readDemoReport(ID), null);
 });
 
 // ---------- the submitter's side ----------

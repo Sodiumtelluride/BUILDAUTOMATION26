@@ -123,6 +123,8 @@ def stop_previous_servers(job_dir: Path) -> None:
     for line in lines:
         try:
             pid_text, recorded_start = line.strip().split(" ", 1)
+            if "|" in recorded_start:
+                recorded_start = recorded_start.rsplit("|", 1)[0]
             pid = int(pid_text)
         except ValueError:
             continue
@@ -132,6 +134,39 @@ def stop_previous_servers(job_dir: Path) -> None:
             except ProcessLookupError:
                 pass
     pid_file.unlink(missing_ok=True)
+
+
+def stop_previous_server(job_dir: Path, family: str) -> None:
+    """Stop and remove only the server for one family, preserving the other previews."""
+    pid_file = job_dir / "server.pid"
+    try:
+        lines = pid_file.read_text().splitlines()
+    except OSError:
+        return
+    kept: List[str] = []
+    for line in lines:
+        try:
+            pid_text, recorded_start = line.strip().split(" ", 1)
+            recorded_start, separator, recorded_family = recorded_start.rpartition("|")
+            if not separator:
+                kept.append(line)
+                continue
+            pid = int(pid_text)
+        except ValueError:
+            kept.append(line)
+            continue
+        if recorded_family == family:
+            if started_at(pid) == recorded_start:
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+        else:
+            kept.append(line)
+    if kept:
+        pid_file.write_text("".join(f"{line}\n" for line in kept))
+    else:
+        pid_file.unlink(missing_ok=True)
 
 
 def copy_tree_command(source: Path, target: Path) -> List[str]:
@@ -211,7 +246,7 @@ def run_code_generation(
             run(["bash", str(BUILD_SCRIPT), str(specs / f"{family}.json"), str(site)], site, env, log)
             port = free_port()
             pid = serve(site, port, env, job_dir / f"server-{family}.log")
-            pid_lines.append(f"{pid} {started_at(pid) or ''}")
+            pid_lines.append(f"{pid} {started_at(pid) or ''}|{family}")
             pid_file.write_text("".join(f"{line}\n" for line in pid_lines))  # written as we go: a later failure still leaves these stoppable
             url = f"http://localhost:{port}"
             wait(url, pid)
@@ -230,4 +265,4 @@ def run_code_generation(
     }
 
 
-__all__: Sequence[str] = ("BuildError", "run_code_generation", "site_env", "stop_previous_servers")
+__all__: Sequence[str] = ("BuildError", "run_code_generation", "site_env", "stop_previous_server", "stop_previous_servers")

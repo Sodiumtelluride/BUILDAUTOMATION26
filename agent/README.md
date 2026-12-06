@@ -273,9 +273,33 @@ copy-on-write copy of the template's, because Turbopack refuses one that resolve
 Generating again for the same intake stops all of its previous servers. Demo URLs stop working when the laptop
 restarts; generate again to bring them back.
 
-Page copy is still the template's `[PLACEHOLDER]` scaffold until a CONTENT node exists. To fill it by hand, edit
-`sites/<family>/content/content.json` and `sites/<family>/content/seo.json` in the job folder (value shapes are in
-the template's AGENTS.md section 2), then rebuild there.
+### Content Agent (page copy)
+
+The run's last step is the Content Agent (`pipeline/content/`, node `pipeline/nodes/content.py`). It is a model in a
+tool-calling loop: it reads the agent-selected family's built site outline, writes each section's placeholder blocks from the intake answers
+(every value is checked against its block's kind and `max_chars` before it is saved, and rejected ones go back to the
+model), names the site, and calls `finish`. Then the demo is rebuilt and restarted on the same port.
+
+| `--content-provider` | Model | Needs |
+|---|---|---|
+| `ollama` (testing) | `AGENT_LOCAL_MODEL_ID` (default `qwen2.5:32b-instruct`) | Ollama running with that model pulled |
+| `anthropic` (production) | `AGENT_CONTENT_MODEL_ID` (default in `config.py`) | `ANTHROPIC_API_KEY` |
+| `mock` | scripted, drives the same loop offline | nothing |
+
+The default is `AGENT_CONTENT_PROVIDER`, else `--provider`. The admin console's "Content agent model" dropdown passes it.
+
+Facts the intake does not give (numbers, names, dates) are written as plausible samples and listed in a
+`sample_content` flag for the reviewer. A content problem never takes down a running demo: it keeps its placeholders
+and a flag says why (`content_agent_failed`, `content_placeholders_remaining`, `content_rejected_by_build`). The console
+shows these flags under the demo link. `content-agent.log` in the job folder has every model step and tool call.
+
+To run it again on a demo that is already built (for example to compare models on the same site):
+
+```bash
+python -m pipeline.content --job-dir <job dir> --provider anthropic --fresh   # --fresh resets every block to a placeholder first
+```
+
+SEO copy (`sites/<family>/content/seo.json`) is still the template's `[PLACEHOLDER]` scaffold until an SEO node exists.
 
 ### When the template's catalog changes
 
