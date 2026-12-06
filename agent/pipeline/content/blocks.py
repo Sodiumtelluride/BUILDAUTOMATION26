@@ -104,6 +104,21 @@ def placeholder_keys(spec: Mapping[str, Any], content: Mapping[str, Any]) -> Lis
     return keys
 
 
+def carried_over(content: Mapping[str, Any], other: Mapping[str, Any]) -> Dict[str, Any]:
+    """Another theme family's content.json (``other``) with ``content``'s site name and nav and its value for
+    every block the two share. The families use the same section and block ids (template_spec.variants), and a
+    block only ``other`` has keeps its own value."""
+    sections = content.get("sections", {})
+    return {
+        **other,
+        "site": content["site"],
+        "sections": {
+            section_id: {block_id: sections.get(section_id, {}).get(block_id, value) for block_id, value in blocks.items()}
+            for section_id, blocks in other["sections"].items()
+        },
+    }
+
+
 def check_link(href: Any, slugs: Set[str]) -> Optional[str]:
     if not isinstance(href, str) or not href:
         return "href must be a non-empty string"

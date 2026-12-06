@@ -71,6 +71,8 @@ def outcome(state: PipelineState) -> Dict[str, Any]:
         family = Path(built.repo_url).name
         if family in variants:
             variants[family] = content.preview_url
+    if content is not None:
+        variants.update(content.preview_variants)
     return {
         "status": "succeeded",
         "url": (content.preview_url if content is not None else None) or built.preview_url,

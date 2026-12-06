@@ -181,6 +181,24 @@ test("Claude is offered only with an API key; the default falls back to the loca
   }
 });
 
+test("with no content model configured, the default follows AGENT_PROVIDER (what an intake submission runs on)", () => {
+  const names = ["ANTHROPIC_API_KEY", "AGENT_CONTENT_PROVIDER", "AGENT_PROVIDER"];
+  const saved = names.map((name) => process.env[name]);
+  try {
+    delete process.env.AGENT_CONTENT_PROVIDER;
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    process.env.AGENT_PROVIDER = "anthropic";
+    assert.equal(defaultContentModel(), "anthropic");
+    process.env.AGENT_PROVIDER = "mock"; // a design-only provider: the content agent stays on the local model
+    assert.equal(defaultContentModel(), "ollama");
+  } finally {
+    names.forEach((name, i) => {
+      if (saved[i] === undefined) delete process.env[name];
+      else process.env[name] = saved[i];
+    });
+  }
+});
+
 test("the report shows a succeeded run's content model and flags, and nothing for a failed one", async () => {
   const dir = path.join(root, ID);
   await mkdir(dir);

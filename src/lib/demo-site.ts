@@ -40,9 +40,9 @@ export function contentModelChoices(): { value: ContentModel; label: string; ava
   }))
 }
 
-/** AGENT_CONTENT_PROVIDER when it names a model this machine can run, else the local model. */
+/** AGENT_CONTENT_PROVIDER, else AGENT_PROVIDER, when it names a model this machine can run; else the local model. */
 export function defaultContentModel(): ContentModel {
-  const configured = process.env.AGENT_CONTENT_PROVIDER
+  const configured = process.env.AGENT_CONTENT_PROVIDER || process.env.AGENT_PROVIDER
   const choice = contentModelChoices().find((c) => c.value === configured && c.available)
   return choice?.value ?? "ollama"
 }

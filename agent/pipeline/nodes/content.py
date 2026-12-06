@@ -4,11 +4,16 @@ placeholder copy with copy written from the intake (pipeline.content).
 
 In the job folder:
 
-    site/content/content.json   read, filled by the Content Agent, written back
-    content-agent.log           one JSON line per model step and tool call
-    content-build.log           output of the rebuild
+    sites/<family>/content/content.json   the design spec's family: read, filled by the Content Agent, written back
+                                          every other family: given the same copy, block for block
+    content-agent.log                     one JSON line per model step and tool call
+    content-build.log                     output of the rebuilds
 
-The demo serves a production build, so new copy needs `npm run build` and a
+The agent writes once, for the family the design spec chose. The other families
+show the same sections and blocks in another look, so they take that copy as it
+is: the reviewer and the nonprofit compare designs, not wording.
+
+A demo serves a production build, so new copy needs `npm run build` and a
 server restart (same port when it frees up, so the demo URL stays the same).
 
 The demo is already running when this node starts, so it never fails the run
@@ -16,7 +21,8 @@ for a content problem: the site keeps its placeholders and a flag says why.
 - the model cannot be reached or errors        -> content_agent_failed
 - placeholders remain when the agent stops     -> content_placeholders_remaining
 - the agent wrote facts the intake lacks       -> sample_content (the reviewer confirms them)
-- the template's build rejects the new copy    -> content_rejected_by_build (old copy restored)
+- the template's build rejects the new copy    -> content_rejected_by_build (old copy restored; for one of
+                                                  the other families, only that family keeps its placeholders)
 Only a demo that no longer builds even with its old copy raises BuildError.
 """
 
@@ -26,11 +32,11 @@ import json
 import socket
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 from pipeline.content.agent import MAX_STEPS, AgentResult, run_content_agent
-from pipeline.content.blocks import placeholder_keys
+from pipeline.content.blocks import carried_over, placeholder_keys
 from pipeline.content.models import content_model
 from pipeline.content.prompt import intake_for_agent
 from pipeline.contracts import validate_state_for_stage
@@ -67,7 +73,6 @@ def rebuild_and_restart(site: Path, job_dir: Path, preview_url: str) -> str:
     """Stop the demo, `npm run build`, and serve it again, on the old port when it frees up in time."""
     env = site_env()
     log = job_dir / "content-build.log"
-    log.write_text("")
     stop_previous_server(job_dir, site.name)
     run_command(["npm", "run", "build"], site, env, log)
 
@@ -99,6 +104,35 @@ def _flags(result: AgentResult) -> List[Dict[str, str]]:
     return flags
 
 
+def carry_to_other_families(
+    content: Mapping[str, Any], site: Path, job_dir: Path, variants: Mapping[str, str], rebuild: Rebuild, label: str
+) -> Tuple[Dict[str, str], List[Dict[str, str]]]:
+    """Give every other family's demo the copy in ``content`` and rebuild the ones it changes.
+    Returns (family -> new URL for each demo that moved, flags)."""
+    moved: Dict[str, str] = {}
+    flags: List[Dict[str, str]] = []
+    for family, url in variants.items():
+        if family == site.name:
+            continue
+        other = site.parent / family
+        path = other / "content" / "content.json"
+        before_text = path.read_text()
+        before: Dict[str, Any] = json.loads(before_text)
+        carried = carried_over(content, before)
+        if carried == before:
+            continue
+        path.write_text(json.dumps(carried, indent=2, ensure_ascii=False) + "\n")
+        try:
+            new_url = rebuild(other, job_dir, url)
+        except BuildError as exc:
+            path.write_text(before_text)
+            new_url = rebuild(other, job_dir, url)  # as for the chosen family: its old copy built before
+            flags.append({"code": FLAG_REJECTED, "detail": f"{label}: the {family} family's build rejected the copy, so that demo keeps its placeholders. {exc}"})
+        if new_url != url:
+            moved[family] = new_url
+    return moved, flags
+
+
 async def run_content(
     state: PipelineState,
     job_dir: Path,
@@ -122,6 +156,7 @@ async def run_content(
     label = f"{provider}:?"
     log_path = job_dir / "content-agent.log"
     log_path.write_text("")
+    (job_dir / "content-build.log").write_text("")
 
     def unchanged(flags: List[Dict[str, str]], steps: int = 0, url: Optional[str] = None) -> Dict[str, Any]:
         return {
@@ -162,6 +197,7 @@ async def run_content(
             restored = rebuild(site, job_dir, built.preview_url)  # the old copy built before; if it no longer does, the run fails
             flag = {"code": FLAG_REJECTED, "detail": f"{label}: the template rejected the new copy, so the demo keeps its placeholders. {exc}"}
             return unchanged([flag], result.steps, restored)
+    moved, carry_flags = carry_to_other_families(result.content, site, job_dir, built.preview_variants, rebuild, label)
 
     return {
         "content_output": ContentOutput(
@@ -170,9 +206,10 @@ async def run_content(
             filled=result.filled,
             invented=result.invented,
             remaining=result.remaining,
-            flags=_flags(result),
+            flags=_flags(result) + carry_flags,
             steps=result.steps,
             preview_url=url if url != built.preview_url else None,
+            preview_variants=moved,
         )
     }
 
