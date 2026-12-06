@@ -7,7 +7,7 @@ import json
 import pathlib
 import uuid
 from functools import partial
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -22,6 +22,7 @@ from pipeline.content.prompt import intake_for_agent, user_message
 from pipeline.nodes import content as content_node
 from pipeline.nodes.code_generation import BuildError
 from pipeline.state import CodeGenerationOutput, DesignOutput, IntakeOutput, PipelineState
+from pipeline.template_spec.variants import spec_in_family
 
 FIX = pathlib.Path(__file__).parent / "fixtures"
 RAW: Dict[str, Any] = json.loads((FIX / "intake_answers_complete.json").read_text())
@@ -265,6 +266,83 @@ async def test_an_unreachable_model_leaves_the_demo_as_it_was(tmp_path: pathlib.
     out = (await content_node.run_content(_state(site), tmp_path, provider="ollama", rebuild=_rebuilds(calls)))["content_output"]
     assert calls == [] and (site / "content" / "content.json").read_text() == before
     assert out.flags[0]["code"] == content_node.FLAG_AGENT_FAILED and "could not reach Ollama" in out.flags[0]["detail"]
+
+
+# -- the CONTENT node: the other theme families ----------------------------------
+
+URLS = {"classic": "http://localhost:4320", "bold": "http://localhost:4321"}
+
+
+def _two_families(tmp_path: pathlib.Path) -> Tuple[PipelineState, Dict[str, Any], Dict[str, pathlib.Path]]:
+    """A job built in bold (the spec's own family) and classic, whose hero has no eyebrow block."""
+    spec = copy.deepcopy(SPEC)
+    spec["pages"][0]["sections"][0]["content_blocks"].append({"id": "hero.eyebrow", "kind": "label", "max_chars": 40})
+    classic = spec_in_family(spec, "classic")
+    sites = {family: tmp_path / "sites" / family for family in URLS}
+    for family, family_spec in (("bold", spec), ("classic", classic)):
+        (sites[family] / "content").mkdir(parents=True)
+        (sites[family] / "content" / "content.json").write_text(json.dumps(scaffold(family_spec)))
+    built = CodeGenerationOutput(repo_url=str(sites["bold"]), preview_url=URLS["bold"], preview_variants=URLS, template_commit="abc")
+    state = _state(sites["bold"]).model_copy(update={"design_output": DesignOutput(page_map={}, design_spec=spec), "code_generation_output": built})
+    return state, classic, sites
+
+
+def _saved(site: pathlib.Path) -> Dict[str, Any]:
+    saved: Dict[str, Any] = json.loads((site / "content" / "content.json").read_text())
+    return saved
+
+
+async def test_the_copy_is_carried_into_every_other_family(tmp_path: pathlib.Path) -> None:
+    state, classic_spec, sites = _two_families(tmp_path)
+    rebuilt: List[Tuple[str, str]] = []
+
+    def rebuild(site: pathlib.Path, job_dir: pathlib.Path, url: str) -> str:
+        rebuilt.append((site.name, url))
+        return "http://localhost:5000" if site.name == "classic" else url  # classic's old port did not free up
+
+    out = (await content_node.run_content(state, tmp_path, provider="mock", rebuild=rebuild))["content_output"]
+    bold, classic = _saved(sites["bold"]), _saved(sites["classic"])
+    assert rebuilt == [("bold", URLS["bold"]), ("classic", URLS["classic"])]
+    assert placeholder_keys(classic_spec, classic) == [] and classic["site"] == bold["site"]
+    assert classic["sections"]["hero-1"]["hero.headline"] == bold["sections"]["hero-1"]["hero.headline"]
+    assert "hero.eyebrow" in bold["sections"]["hero-1"] and "hero.eyebrow" not in classic["sections"]["hero-1"]
+    assert out.preview_url is None and out.preview_variants == {"classic": "http://localhost:5000"}
+    result = run_module.outcome(state.model_copy(update={"content_output": out}))
+    assert result["variants"] == [{"family": "classic", "url": "http://localhost:5000"}, {"family": "bold", "url": URLS["bold"]}]
+
+
+async def test_a_family_whose_build_rejects_the_copy_keeps_its_placeholders(tmp_path: pathlib.Path) -> None:
+    state, classic_spec, sites = _two_families(tmp_path)
+    before = (sites["classic"] / "content" / "content.json").read_text()
+    rebuilt: List[str] = []
+
+    def rebuild(site: pathlib.Path, job_dir: pathlib.Path, url: str) -> str:
+        rebuilt.append(site.name)
+        if rebuilt == ["bold", "classic"]:
+            raise BuildError("next build: content.json invalid")
+        return url
+
+    out = (await content_node.run_content(state, tmp_path, provider="mock", rebuild=rebuild))["content_output"]
+    assert rebuilt == ["bold", "classic", "classic"] and (sites["classic"] / "content" / "content.json").read_text() == before
+    assert out.filled and out.remaining == [] and _saved(sites["bold"]) == out.page_copy
+    rejected = [f for f in out.flags if f["code"] == content_node.FLAG_REJECTED]
+    assert len(rejected) == 1 and "classic" in rejected[0]["detail"]
+
+
+async def test_a_rerun_with_nothing_left_to_write_still_brings_the_other_families_up_to_date(tmp_path: pathlib.Path) -> None:
+    state, classic_spec, sites = _two_families(tmp_path)
+    await content_node.run_content(state, tmp_path, provider="mock", rebuild=lambda site, job_dir, url: url)
+    (sites["classic"] / "content" / "content.json").write_text(json.dumps(scaffold(classic_spec)))  # as a run before this change left it
+    rebuilt: List[str] = []
+
+    def rebuild(site: pathlib.Path, job_dir: pathlib.Path, url: str) -> str:
+        rebuilt.append(site.name)
+        return url
+
+    out = (await content_node.run_content(state, tmp_path, provider="mock", rebuild=rebuild))["content_output"]
+    assert out.filled == [] and rebuilt == ["classic"] and placeholder_keys(classic_spec, _saved(sites["classic"])) == []
+    await content_node.run_content(state, tmp_path, provider="mock", rebuild=rebuild)
+    assert rebuilt == ["classic"]  # nothing changed, nothing rebuilt
 
 
 # -- wiring: pipeline.run and the CLI ------------------------------------------

@@ -280,13 +280,18 @@ tool-calling loop: it reads the agent-selected family's built site outline, writ
 (every value is checked against its block's kind and `max_chars` before it is saved, and rejected ones go back to the
 model), names the site, and calls `finish`. Then the demo is rebuilt and restarted on the same port.
 
+The model writes once. The other four families show the same sections and blocks in another look, so each takes that
+copy block for block and is rebuilt and restarted the same way: all five demos carry the same wording. A family whose
+build rejects the copy keeps its placeholders and gets its own `content_rejected_by_build` flag.
+
 | `--content-provider` | Model | Needs |
 |---|---|---|
 | `ollama` (testing) | `AGENT_LOCAL_MODEL_ID` (default `qwen2.5:32b-instruct`) | Ollama running with that model pulled |
 | `anthropic` (production) | `AGENT_CONTENT_MODEL_ID` (default in `config.py`) | `ANTHROPIC_API_KEY` |
 | `mock` | scripted, drives the same loop offline | nothing |
 
-The default is `AGENT_CONTENT_PROVIDER`, else `--provider`. The admin console's "Content agent model" dropdown passes it.
+The default is `AGENT_CONTENT_PROVIDER`, else `--provider`. The admin console's "Content agent model" dropdown passes it;
+a build started by an intake submission has no dropdown and uses that same default.
 
 Facts the intake does not give (numbers, names, dates) are written as plausible samples and listed in a
 `sample_content` flag for the reviewer. A content problem never takes down a running demo: it keeps its placeholders

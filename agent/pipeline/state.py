@@ -201,6 +201,8 @@ class ContentOutput(BaseModel):
     """Model calls the agent made."""
     preview_url: Optional[str] = None
     """Where the rebuilt demo is served, when the rebuild had to move it off CODE_GENERATION's port."""
+    preview_variants: Dict[str, str] = Field(default_factory=dict)
+    """theme family -> new URL, for each other family's demo that its rebuild had to move the same way."""
     generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
